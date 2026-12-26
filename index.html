@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sky Dish Setup Finder (UK)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--ink:#17202e;--mute:#5b6678;--line:#dce1e9;--acc:#1457d9}
+@media(prefers-color-scheme:dark){:root{--bg:#10141b;--card:#1a202a;--ink:#e8ecf3;--mute:#9aa5b8;--line:#2c3442;--acc:#6ea0ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:16px}
+h1{font-size:1.6rem;margin:8px 0 4px}h2{font-size:1.1rem;margin:0 0 8px}
+p{margin:6px 0}.mute{color:var(--mute);font-size:.9rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+input,button,textarea{font:inherit;padding:11px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+input,textarea{flex:1;min-width:200px}textarea{flex-basis:100%;resize:vertical}
+.hit{border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0}.hit p{margin:4px 0 8px}
+button{cursor:pointer}button.main{background:var(--acc);color:#fff;border-color:var(--acc)}
+#map{height:340px;border-radius:8px;margin-top:10px;z-index:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:10px}
+.stat b{display:block;font-size:1.7rem;color:var(--acc)}
+svg{display:block;margin:8px auto;max-width:100%;fill:var(--ink)}
+li{margin:6px 0}
+table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+td button{padding:4px 8px;font-size:.85rem}
+#msg{color:#c0392b;min-height:1.2em}
+.warn{border-left:4px solid #e0a100}
+@media print{#finder,button,.noprint{display:none}body{background:#fff}}
+</style>
+</head>
+<body>
+<main>
+<h1>Sky Dish Setup Finder</h1>
+<p class="mute">Direction, angle and LNB setting for Sky or Freesat (Astra 28.2°E) anywhere in the UK.</p>
+
+<section class="card" id="finder">
+  <form id="f" class="row">
+    <textarea id="q" rows="3" aria-label="Locations, one per line" placeholder="One location per line, e.g.&#10;SW1A 1AA&#10;Aberdeen&#10;54.6, -5.93"></textarea>
+    <button class="main">Find</button>
+    <button type="button" id="gps">Use my location</button>
+  </form>
+  <p id="msg" role="alert"></p>
+  <div id="many"></div>
+  <p class="mute">Or tap the map where the dish will go. The line shows which way to point it.</p>
+  <div id="map"></div>
+</section>
+
+<section class="card" id="saved" hidden>
+  <h2>My locations</h2>
+  <table><thead><tr><th>Place</th><th>Compass</th><th>Elev.</th><th>Skew</th><th></th></tr></thead><tbody id="list"></tbody></table>
+  <p class="mute">Tap a name to see its full setup. The list stays in this browser where it allows that.</p>
+  <button type="button" id="all">Show all on map</button>
+</section>
+
+<div id="res" hidden>
+<section class="card">
+  <h2 id="place"></h2>
+  <div class="row noprint"><input id="label" aria-label="Name for this location" placeholder="Name it, e.g. Mum's house" maxlength="60"><button type="button" class="main" id="add">Add to my locations</button></div>
+  <p class="mute" id="added" role="status"></p>
+  <div class="grid">
+    <div class="stat">Compass bearing<b id="mag"></b><span class="mute" id="tru"></span></div>
+    <div class="stat">Elevation<b id="el"></b><span class="mute">above the horizon</span></div>
+    <div class="stat">LNB skew<b id="sk"></b><span class="mute">clockwise, facing the dish</span></div>
+    <div class="stat">Dish size<b id="size"></b><span class="mute" id="zone"></span></div>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Which way to point</h2>
+  <svg id="compass" width="260" viewBox="-110 -110 220 220" role="img" aria-label="Compass showing dish bearing">
+    <circle r="90" fill="none" stroke="var(--line)" stroke-width="3"/>
+    <g font-size="14" text-anchor="middle"><text y="-95">N</text><text x="101" y="5">E</text><text y="107">S</text><text x="-101" y="5">W</text></g>
+    <line id="needle" y2="-80" stroke="var(--acc)" stroke-width="6" stroke-linecap="round"/>
+    <circle r="6"/>
+  </svg>
+  <p class="mute">Magnetic bearing, as read on a compass. Hold it well away from walls, brackets and other metal.</p>
+</section>
+
+<section class="card">
+  <h2>LNB skew</h2>
+  <svg width="200" viewBox="-70 -70 140 140" role="img" aria-label="LNB cable rotated clockwise from six o'clock">
+    <circle r="45" fill="none" stroke="var(--line)" stroke-width="10"/>
+    <line y2="62" stroke="var(--mute)" stroke-width="2" stroke-dasharray="4 4"/>
+    <line id="lnb" y2="62" stroke="var(--acc)" stroke-width="7" stroke-linecap="round"/>
+    <text y="-52" text-anchor="middle" font-size="12">top</text>
+  </svg>
+  <p>Stand in front of the dish, facing it. Loosen the LNB clamp and turn the LNB <b id="sk2"></b> <b>clockwise</b>, so the cable moves from 6 o'clock towards 7 o'clock.</p>
+</section>
+
+<section class="card">
+  <h2>Check the view first</h2>
+  <p>The dish needs clear sky in that direction. Anything taller than these heights <em>above the dish</em> will block it:</p>
+  <ul id="clear"></ul>
+  <p class="mute">Trees in leaf block signal too, so check in winter with summer growth in mind.</p>
+</section>
+
+<section class="card warn">
+  <h2>Before you go up a ladder</h2>
+  <p>Don't work at height alone, in wind, rain or frost, or near overhead cables. If the spot is hard to reach, use an installer. Listed buildings, flats and rented homes may need permission.</p>
+</section>
+
+<section class="card">
+  <h2>Set it up, step by step</h2>
+  <ol>
+    <li>Fix the bracket to sound brickwork or a solid pole. Check the pole is <b>exactly vertical</b> with a spirit level.</li>
+    <li>Fit the LNB and set the skew to <b class="vsk"></b>.</li>
+    <li>Set the elevation. If the bracket has a scale, follow the dish maker's instructions. If not, start with the dish face close to vertical. Sky-style dishes are "offset", so the face does <b>not</b> tilt up by the full <span class="vel"></span>.</li>
+    <li>Point the dish at <b class="vmag"></b> on your compass, with the clamps just tight enough to hold it.</li>
+    <li>Connect the cable and open your box's signal screen, or use a satellite meter. Unplug the box while fitting cable connectors.</li>
+    <li>Swing slowly left and right, a few degrees at a time, pausing each time for the box to catch up. No signal? Tilt up or down slightly and sweep again.</li>
+    <li>Fine-tune for the best <b>quality</b> (not only strength): direction, then elevation, then skew.</li>
+    <li>Tighten evenly, watching that quality doesn't drop. Check several channels, then weatherproof the outdoor connectors.</li>
+  </ol>
+  <p class="mute">A neighbouring satellite can give a strong signal but no Sky channels. If that happens, keep sweeping.</p>
+  <p class="mute">Sky Q needs a wideband or Q-compatible "hybrid" LNB. Older Sky+ HD and Freesat boxes use a standard universal LNB. Sky Stream and Sky Glass don't use a dish at all.</p>
+  <button type="button" onclick="print()">Print these settings</button>
+</section>
+</div>
+
+<section class="card">
+  <h2>Where the satellites are</h2>
+  <p>Sky and Freesat come from the Astra satellites parked at <b>28.2° East</b>, mainly Astra 2E, 2F and 2G. They orbit about <b>35,786 km</b> above the equator, over central Africa, and turn with the Earth. So they stay in the same spot in your sky and the dish never needs to move.</p>
+  <p id="from" class="mute">Pick a location to see where they are from there.</p>
+  <div id="skywrap" hidden>
+    <svg id="sky" width="360" viewBox="0 0 360 200" role="img" aria-label="Height and direction of the satellites, looking south"></svg>
+    <table><thead><tr><th>Satellite position</th><th>Compass</th><th>Elev.</th></tr></thead><tbody id="others"></tbody></table>
+    <p class="mute">The other two carry mainly European TV. If your dish finds one of them, you won't get Sky.</p>
+  </div>
+  <button type="button" id="orbit">Show the satellite spot on the map</button>
+</section>
+
+<p class="mute">Figures are calculated estimates, so always fine-tune on the signal screen. Not affiliated with Sky. Postcode and place lookup by <a href="https://postcodes.io">postcodes.io</a>.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const SAT=28.2, R=Math.PI/180;
+// Magnetic declination (WMM, mid-2027), 1° grid: lat 49..61, lon -9..3
+const DEC=[[-1.45,-1.09,-0.75,-0.4,-0.07,0.26,0.58,0.89,1.2,1.5,1.79,2.08,2.36],[-1.58,-1.21,-0.86,-0.51,-0.17,0.17,0.5,0.82,1.14,1.45,1.75,2.05,2.34],[-1.71,-1.35,-0.98,-0.62,-0.27,0.07,0.41,0.74,1.07,1.39,1.7,2.01,2.31],[-1.86,-1.49,-1.11,-0.75,-0.39,-0.03,0.32,0.66,1,1.33,1.65,1.97,2.28],[-2.02,-1.63,-1.25,-0.88,-0.51,-0.14,0.22,0.57,0.92,1.26,1.6,1.93,2.25],[-2.19,-1.79,-1.4,-1.02,-0.64,-0.26,0.11,0.47,0.83,1.19,1.54,1.88,2.22],[-2.36,-1.96,-1.56,-1.16,-0.77,-0.38,0,0.37,0.75,1.11,1.47,1.83,2.18],[-2.55,-2.13,-1.72,-1.31,-0.91,-0.51,-0.12,0.27,0.65,1.03,1.41,1.78,2.14],[-2.74,-2.31,-1.89,-1.47,-1.06,-0.65,-0.24,0.16,0.56,0.95,1.34,1.73,2.11],[-2.93,-2.49,-2.06,-1.63,-1.2,-0.78,-0.36,0.05,0.47,0.87,1.28,1.68,2.07],[-3.13,-2.68,-2.24,-1.79,-1.35,-0.92,-0.48,-0.05,0.37,0.79,1.21,1.63,2.04],[-3.33,-2.87,-2.41,-1.96,-1.5,-1.05,-0.6,-0.16,0.28,0.72,1.15,1.58,2.01],[-3.53,-3.06,-2.59,-2.12,-1.65,-1.19,-0.72,-0.27,0.19,0.64,1.09,1.54,1.98]];
+function declination(lat,lon){
+  const y=lat-49,x=lon+9,i=Math.min(11,Math.floor(y)),j=Math.min(11,Math.floor(x)),a=y-i,b=x-j;
+  return DEC[i][j]*(1-a)*(1-b)+DEC[i+1][j]*a*(1-b)+DEC[i][j+1]*(1-a)*b+DEC[i+1][j+1]*a*b;
+}
+function look(lat,lon,sat=SAT){
+  const p=lat*R,d=(sat-lon)*R,c=Math.cos(p)*Math.cos(d);
+  const az=(180-Math.atan2(Math.tan(d),Math.sin(p))/R+360)%360;
+  const el=Math.atan((c-6378.137/42164)/Math.sqrt(1-c*c))/R;
+  const skew=Math.atan(Math.sin(d)/Math.tan(p))/R;
+  const km=Math.sqrt(6378.137**2+42164**2-2*6378.137*42164*c);
+  return {az,el,skew,km,mag:(az-declination(lat,lon)+360)%360};
+}
+const isBig=(lat,country)=>country==='Scotland'||country==='Northern Ireland'||lat>=54;
+const $=id=>document.getElementById(id);
+const inUK=(a,o)=>a>=49.8&&a<=60.9&&o>=-8.7&&o<=1.8;
+let map,marker,beam,satDot,current,seq=0,saved=[];
+try{saved=JSON.parse(localStorage.getItem('skyPlaces')||'[]').filter(p=>inUK(p.lat,p.lon)&&typeof p.name==='string')}catch(e){saved=[]}
+const pins=[];
+const keep=()=>{try{localStorage.setItem('skyPlaces',JSON.stringify(saved))}catch(e){}};
+const cell=(tr,v)=>{const td=tr.insertCell();if(v!==undefined)td.append(v);return td};
+const button=(text,fn)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.onclick=fn;return b};
+
+function drawList(){
+  $('saved').hidden=!saved.length;
+  $('list').textContent='';
+  pins.splice(0).forEach(p=>p.remove());
+  saved.forEach((p,i)=>{
+    const r=look(p.lat,p.lon),tr=$('list').insertRow();
+    cell(tr,button(p.name,()=>{seq++;show(p.lat,p.lon,p.name,p.country);$('res').scrollIntoView()}));
+    for(const v of [r.mag,r.el,r.skew])cell(tr,v.toFixed(1)+'°');
+    const x=button('✕',()=>{saved.splice(i,1);keep();drawList();$('added').textContent=''});
+    x.setAttribute('aria-label','Remove '+p.name);cell(tr,x);
+    if(map){const t=document.createElement('span');t.textContent=p.name;
+      pins.push(L.circleMarker([p.lat,p.lon],{radius:6,color:'#e07800'}).bindTooltip(t).addTo(map))}
+  });
+}
+
+function drawSats(lat,lon){
+  const sats=[[28.2,'28.2°E (Sky)'],[19.2,'19.2°E'],[13,'13°E']];
+  $('others').textContent='';
+  let g='<line x1="10" y1="170" x2="350" y2="170" stroke="currentColor"/><g font-size="12" text-anchor="middle"><text x="20" y="188">East</text><text x="180" y="188">South</text><text x="340" y="188">West</text></g>';
+  sats.forEach(([s,n],i)=>{
+    const r=look(lat,lon,s),tr=$('others').insertRow();
+    cell(tr,n);cell(tr,r.mag.toFixed(1)+'°');cell(tr,r.el.toFixed(1)+'°');
+    const x=180+(r.az-180)*16/9,y=170-r.el*4;
+    g+=`<circle cx="${x}" cy="${y}" r="${i?4:8}" fill="${i?'gray':'var(--acc)'}"/>`;
+    if(!i)g+=`<text x="${x}" y="${y-14}" font-size="12" text-anchor="middle">Sky</text>`;
+  });
+  $('sky').innerHTML=g;
+  $('from').textContent=`From ${current.name}, the Sky satellites are about ${Math.round(look(lat,lon).km).toLocaleString('en-GB')} km away.`;
+  $('skywrap').hidden=false;
+}
+
+function show(lat,lon,name,country){
+  if(!inUK(lat,lon)){$('res').hidden=true;$('skywrap').hidden=true;$('from').textContent='Pick a location to see where they are from there.';$('msg').textContent='That spot is outside the UK.';return}
+  $('msg').textContent='';
+  const r=look(lat,lon), deg=v=>v.toFixed(1)+'°';
+  const big=isBig(lat,country);
+  $('res').hidden=false;
+  $('place').textContent=name;
+  $('mag').textContent=deg(r.mag); $('tru').textContent=deg(r.az)+' true (maps)';
+  $('el').textContent=deg(r.el); $('sk').textContent=deg(r.skew); $('sk2').textContent=deg(r.skew);
+  $('size').textContent=big?'60 cm':'45 cm+';
+  $('zone').textContent=big?'"Zone 2" recommended':'"Zone 1" usually enough';
+  for(const [c,v] of [['.vsk',r.skew],['.vel',r.el],['.vmag',r.mag]])
+    document.querySelectorAll(c).forEach(e=>e.textContent=deg(v));
+  $('needle').setAttribute('transform',`rotate(${r.mag})`);
+  $('lnb').setAttribute('transform',`rotate(${r.skew})`);
+  $('clear').innerHTML=[5,10,20,40].map(m=>`<li>${m} m away: <b>${(m*Math.tan(r.el*R)).toFixed(1)} m</b></li>`).join('');
+  current={lat,lon,name,country};
+  $('label').value='';$('added').textContent='';
+  drawSats(lat,lon);
+  if(map){
+    const end=[lat+0.0027*Math.cos(r.az*R), lon+0.0027*Math.sin(r.az*R)/Math.cos(lat*R)];
+    if(marker){marker.remove();beam.remove()}
+    marker=L.circleMarker([lat,lon],{radius:8}).addTo(map);
+    beam=L.polyline([[lat,lon],end],{weight:4}).addTo(map);
+    map.setView([lat,lon],17);
+  }
+}
+
+async function api(path){
+  const res=await fetch('https://api.postcodes.io/'+path);
+  if(res.status===404)return null;
+  if(!res.ok)throw new Error(res.status);
+  return (await res.json()).result;
+}
+
+async function lookup(q){
+  const ll=q.match(/^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/);
+  if(ll)return {lat:+ll[1],lon:+ll[2],name:`${ll[1]}, ${ll[2]}`};
+  const c=q.replace(/\s+/g,'').toUpperCase();
+  let r=null,name;
+  if(/^[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}$/.test(c)){r=await api('postcodes/'+c);if(r)name=r.postcode}
+  else if(/^[A-Z]{1,2}\d[A-Z\d]?$/.test(c)){r=await api('outcodes/'+c);if(r)name=r.outcode+' (area centre)'}
+  else{const list=await api('places?limit=1&q='+encodeURIComponent(q));r=list&&list[0];
+    if(r)name=[r.name_1,r.county_unitary||r.district_borough||r.region].filter(Boolean).join(', ')}
+  if(!r||r.latitude==null)return null;
+  return {lat:r.latitude,lon:r.longitude,name,country:[].concat(r.country)[0]};
+}
+
+// One per line or semicolon; commas also separate a run of postcodes
+function split(text){
+  const pc=/^[A-Z]{1,2}\d[A-Z\d]?\s*(\d[A-Z]{2})?$/i;
+  return text.split(/[\n;]+/).flatMap(line=>{
+    const parts=line.split(',').map(x=>x.trim());
+    return parts.every(x=>pc.test(x))?parts:[line.trim()];
+  }).filter(Boolean);
+}
+
+function save(p){
+  const i=saved.findIndex(s=>s.lat===p.lat&&s.lon===p.lon);
+  if(i<0)saved.push(p);else saved[i]=p;
+  keep();drawList();
+}
+
+function hit(q,p){
+  const box=document.createElement('div');box.className='hit';
+  const title=document.createElement('b'),text=document.createElement('p');
+  title.textContent=p.name||q;box.append(title,text);
+  if(p.error){text.textContent=p.error;return box}
+  const r=look(p.lat,p.lon),d=v=>v.toFixed(1)+'°';
+  text.textContent=`Compass ${d(r.mag)} · Elevation ${d(r.el)} · LNB skew ${d(r.skew)} clockwise · Dish ${isBig(p.lat,p.country)?'60 cm':'45 cm+'}`;
+  const row=document.createElement('div');row.className='row noprint';
+  const sv=button('Save',()=>{save({...p});sv.textContent='Saved'});
+  row.append(button('Full setup',()=>{show(p.lat,p.lon,p.name,p.country);$('res').scrollIntoView()}),sv);
+  box.append(row);return box;
+}
+
+async function search(text){
+  const all=split(text); if(!all.length)return;
+  const queries=all.slice(0,20),mine=++seq;
+  $('many').textContent='';$('msg').textContent='Searching…';
+  $('res').hidden=true;
+  const found=await Promise.all(queries.map(async q=>{
+    try{
+      const p=await lookup(q);
+      if(!p)return {error:'Not found. Try a full postcode.'};
+      return inUK(p.lat,p.lon)?p:{error:'That spot is outside the UK.'};
+    }catch(e){return {error:'Lookup unavailable. Try latitude, longitude.'}}
+  }));
+  if(mine!==seq)return;
+  $('msg').textContent=all.length>20?'Showing the first 20 locations.':'';
+  if(queries.length>1||found[0].error)found.forEach((p,i)=>$('many').append(hit(queries[i],p)));
+  const good=found.filter(p=>!p.error);
+  if(good.length){
+    show(good[0].lat,good[0].lon,good[0].name,good[0].country);
+    if(map&&good.length>1)map.fitBounds(good.map(p=>[p.lat,p.lon]),{maxZoom:14,padding:[30,30]});
+  }else{$('skywrap').hidden=true;$('from').textContent='Pick a location to see where they are from there.'}
+}
+
+$('f').onsubmit=e=>{e.preventDefault();search($('q').value)};
+$('q').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();search($('q').value)}};
+$('add').onclick=()=>{
+  if(!current)return;
+  const p={...current,name:$('label').value.trim()||current.name};
+  save(p);$('added').textContent='Added to My locations. Search again to add another.';
+};
+$('all').onclick=()=>{if(map&&saved.length){map.fitBounds(saved.map(p=>[p.lat,p.lon]),{maxZoom:14,padding:[30,30]});$('map').scrollIntoView()}};
+$('orbit').onclick=()=>{
+  if(!map)return;
+  if(!satDot)satDot=L.circleMarker([0,SAT],{radius:9,color:'#d22'}).bindTooltip('Sky satellites',{permanent:true,direction:'top'}).addTo(map);
+  map.fitBounds([[0,SAT],current?[current.lat,current.lon]:[58,-7]],{padding:[40,40]});
+  $('map').scrollIntoView();
+};
+$('gps').onclick=()=>{
+  $('many').textContent='';
+  if(!navigator.geolocation){$('msg').textContent='This browser cannot share a location.';return}
+  const mine=++seq; $('msg').textContent='Finding you…';
+  navigator.geolocation.getCurrentPosition(
+    p=>{if(mine===seq)show(p.coords.latitude,p.coords.longitude,'Your location')},
+    ()=>{if(mine===seq)$('msg').textContent='Location not available. Enter a postcode instead.'},
+    {enableHighAccuracy:true,timeout:15000});
+};
+if(window.L){
+  map=L.map('map').setView([54.6,-3.5],5);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}).addTo(map);
+  map.on('click',e=>{seq++;$('many').textContent='';show(e.latlng.lat,e.latlng.lng,'Pinned spot: '+e.latlng.lat.toFixed(4)+', '+e.latlng.lng.toFixed(4))});
+}else $('map').textContent='Map failed to load. Search by postcode instead.';
+drawList();
+</script>
+</body>
+</html>
