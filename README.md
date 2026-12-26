@@ -2,7 +2,7 @@
 
 A free web page that shows how to align a Sky or Freesat dish (Astra 28.2°E) anywhere in the UK.
 
-**Live page:** `https://YOUR-USERNAME.github.io/sky-dish-finder/` (replace `YOUR-USERNAME`)
+**Live page:** `https://YOUR-USERNAME.github.io/Sky-TV-Satellite-Aligner/` (replace `YOUR-USERNAME`)
 
 ## Features
 
